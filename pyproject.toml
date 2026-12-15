@@ -1,0 +1,30 @@
+[project]
+name = "mpl-figure-editor"
+version = "0.1.0"
+description = "Qt graphic editor for matplotlib figures with replayable apply_edits export."
+authors = [{ name = "Pho Hale", email = "PhoHale@gmail.com" }]
+license = "MIT"
+readme = "README.md"
+requires-python = ">=3.9"
+dependencies = [
+    "matplotlib>=3.8",
+    "numpy>=1.24",
+    "PyQt5>=5.15",
+    "PyQt5-Qt5==5.15.2",
+    "qtpy>=2.4.3",
+]
+
+[project.urls]
+Homepage = "https://github.com/CommanderPho/mpl_figure_editor"
+
+[build-system]
+requires = ["setuptools>=61", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[dependency-groups]
+dev = [
+    "ruff>=0.6",
+]
