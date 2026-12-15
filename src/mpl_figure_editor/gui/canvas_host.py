@@ -234,24 +234,76 @@ class CanvasHost(QtWidgets.QWidget):
     def _is_draggable(artist: Artist) -> bool:
         return isinstance(artist, (Text, Legend, Axes))
 
+
+    @staticmethod
+    def _legend_parent_transform(leg: Legend):
+        """Return (parent, parent-normalized transform) for axes vs figure legends."""
+        if leg.axes is not None:
+            return leg.axes, leg.axes.transAxes
+        return leg.figure, leg.figure.transFigure
+
+
+    @classmethod
+    def _loc_corner_frac(cls, leg: Legend) -> Tuple[float, float]:
+        """Which corner of the legend box attaches to bbox_to_anchor, as (ox, oy) in {0, 0.5, 1}."""
+        loc = getattr(leg, "_loc", 0)
+        if isinstance(loc, (tuple, list)) and len(loc) == 2:
+            # Float-tuple loc is lower-left of the legend in parent coords
+            return (0.0, 0.0)
+        # Matplotlib coded locs: 0=best, 1=UR … 10=center
+        corners = {
+            0: (1.0, 1.0),   # best — treat like upper right for attachment
+            1: (1.0, 1.0),   # upper right
+            2: (0.0, 1.0),   # upper left
+            3: (0.0, 0.0),   # lower left
+            4: (1.0, 0.0),   # lower right
+            5: (1.0, 0.5),   # right
+            6: (0.0, 0.5),   # center left
+            7: (1.0, 0.5),   # center right
+            8: (0.5, 0.0),   # lower center
+            9: (0.5, 1.0),   # upper center
+            10: (0.5, 0.5),  # center
+        }
+        try:
+            code = int(loc)
+        except (TypeError, ValueError):
+            code = 0
+        return corners.get(code, (1.0, 1.0))
+
+
+    def _legend_anchor_frac(self, leg: Legend) -> Tuple[float, float]:
+        """Legend bbox_to_anchor in parent-normalized coords (not display pixels)."""
+        _parent, trans = self._legend_parent_transform(leg)
+        raw = getattr(leg, "_bbox_to_anchor", None)
+        if raw is not None and hasattr(raw, "_bbox"):
+            b = raw._bbox
+            return (float(b.x0), float(b.y0))
+        # loc-only: attachment point from current window extent + loc corner → parent fraction
+        ox, oy = self._loc_corner_frac(leg)
+        try:
+            renderer = self.fig.canvas.get_renderer()
+            ext = leg.get_window_extent(renderer)
+            anchor_disp = (ext.x0 + ox * ext.width, ext.y0 + oy * ext.height)
+            x, y = trans.inverted().transform(anchor_disp)
+            return (float(x), float(y))
+        except Exception:
+            # Fallback: coded-loc corner of the parent box
+            return (ox, oy)
+
+
     def _read_pos(self, artist: Artist):
         if isinstance(artist, Axes):
             p = artist.get_position()
             return (p.x0, p.y0, p.width, p.height)
         if isinstance(artist, Legend):
-            bb = artist.get_bbox_to_anchor()
-            if bb is None:
-                return (0.0, 0.0)
-            # Bbox or tuple
-            if hasattr(bb, "x0"):
-                return (float(bb.x0), float(bb.y0))
-            return (float(bb[0]), float(bb[1]))
+            return self._legend_anchor_frac(artist)
         if isinstance(artist, Text):
             return tuple(artist.get_position())
         return None
 
+
     def _apply_drag_delta(self, artist: Artist, dx_px: float, dy_px: float, *, preview: bool) -> None:
-        # Convert pixel delta to figure fraction for axes/legend; for text use its transform inverse when possible
+        # Convert pixel delta to figure fraction for axes; for text use its transform inverse when possible
         fig_w, fig_h = self.fig.bbox.width, self.fig.bbox.height
         if fig_w <= 0 or fig_h <= 0:
             return
@@ -265,8 +317,14 @@ class CanvasHost(QtWidgets.QWidget):
         if isinstance(artist, Legend):
             if self._drag_start_pos is None:
                 return
+            parent, _trans = self._legend_parent_transform(artist)
+            pw, ph = parent.bbox.width, parent.bbox.height
+            if pw <= 0 or ph <= 0:
+                return
+            dxa, dya = dx_px / pw, dy_px / ph
             x0, y0 = self._drag_start_pos[0], self._drag_start_pos[1]
-            artist.set_bbox_to_anchor((x0 + dxf, y0 + dyf))
+            # Default transform = parent-normalized; leave loc unchanged so the same corner stays glued
+            artist.set_bbox_to_anchor((x0 + dxa, y0 + dya))
             return
         if isinstance(artist, Text):
             if self._drag_start_pos is None:
