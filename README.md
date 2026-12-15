@@ -57,5 +57,6 @@ See [`examples/example_edit_and_replay.ipynb`](examples/example_edit_and_replay.
 - Layer tree (figure → axes → artists); click to select
 - Drag text / legend; axes position handles; arrow-key nudge
 - Property panel: fonts, colors, line styles, visibility, zorder, figure size
+- Figure size: **fit to window** by default; **Lock figure size** (View menu / toolbar / Properties) keeps a fixed W×H×DPI with scrollbars; editing figure size auto-locks so the size sticks
 - Undo / redo of every recorded edit
 - Export: clipboard Python `apply_edits`, `.mfe.json`, PNG/PDF/SVG

@@ -72,10 +72,19 @@ class FigureEditorWindow(QtWidgets.QMainWindow):
         edit_menu.addSeparator()
         edit_menu.addAction("Delete selected", self._delete_selected, "Delete")
 
+        view_menu = self.menuBar().addMenu("&View")
+        self._lock_size_action = QtWidgets.QAction("Lock figure size", self)
+        self._lock_size_action.setCheckable(True)
+        self._lock_size_action.setToolTip("When locked, figsize stays fixed and the canvas scrolls; when unlocked, the figure fits the editor window.")
+        self._lock_size_action.toggled.connect(self._on_lock_size_action)
+        view_menu.addAction(self._lock_size_action)
+
     def _build_toolbar(self) -> None:
         tb = self.addToolBar("Main")
         tb.addAction("Undo", self._undo)
         tb.addAction("Redo", self._redo)
+        tb.addSeparator()
+        tb.addAction(self._lock_size_action)
         tb.addSeparator()
         tb.addAction("Copy Python", self._copy_python)
         tb.addAction("Save session", self._save_session)
@@ -83,8 +92,12 @@ class FigureEditorWindow(QtWidgets.QMainWindow):
 
     def _wire(self) -> None:
         self._canvas_host.selectionChanged.connect(self._on_canvas_selection)
+        self._canvas_host.sizeLockChanged.connect(self._on_canvas_size_lock_changed)
+        self._canvas_host.figureGeometryChanged.connect(self._props.refresh_fig_size_field)
         self._layer_tree.artistSelected.connect(self._on_tree_selection)
         self._layer_tree.visibilityToggled.connect(self._on_visibility_toggled)
+        self._props.sizeLockToggled.connect(self._on_props_size_lock_toggled)
+        self._props.figureSizeEdited.connect(self._on_figure_size_edited)
 
     def keyPressEvent(self, event: QtGui.QKeyEvent) -> None:
         step = 4.0
@@ -130,7 +143,43 @@ class FigureEditorWindow(QtWidgets.QMainWindow):
     def _on_session_changed(self) -> None:
         self._refresh_history()
         self._layer_tree.rebuild()
+        self._canvas_host.sync_locked_canvas_size()
+        self._props.refresh_fig_size_field()
         self.statusBar().showMessage(f"{len(self.session)} edit(s)", 2000)
+
+
+    def _set_size_locked(self, locked: bool) -> None:
+        self._canvas_host.set_size_locked(locked)
+        self._sync_lock_ui(self._canvas_host.is_size_locked())
+        if not locked:
+            self._props.refresh_fig_size_field()
+
+
+    def _sync_lock_ui(self, locked: bool) -> None:
+        self._lock_size_action.blockSignals(True)
+        self._lock_size_action.setChecked(locked)
+        self._lock_size_action.blockSignals(False)
+        self._props.set_size_locked(locked)
+
+
+    def _on_lock_size_action(self, checked: bool) -> None:
+        self._set_size_locked(bool(checked))
+
+
+    def _on_props_size_lock_toggled(self, locked: bool) -> None:
+        self._set_size_locked(bool(locked))
+
+
+    def _on_canvas_size_lock_changed(self, locked: bool) -> None:
+        self._sync_lock_ui(bool(locked))
+        if not locked:
+            self._props.refresh_fig_size_field()
+
+
+    def _on_figure_size_edited(self) -> None:
+        self._canvas_host.sync_locked_canvas_size()
+        self._props.refresh_fig_size_field()
+
 
     def _refresh_history(self) -> None:
         self._op_list.clear()
@@ -142,12 +191,16 @@ class FigureEditorWindow(QtWidgets.QMainWindow):
     def _undo(self) -> None:
         self.session.undo(self.fig)
         self.fig.canvas.draw_idle()
+        self._canvas_host.sync_locked_canvas_size()
         self._props.set_artist(self._canvas_host.selected)
+        self._props.refresh_fig_size_field()
 
     def _redo(self) -> None:
         self.session.redo(self.fig)
         self.fig.canvas.draw_idle()
+        self._canvas_host.sync_locked_canvas_size()
         self._props.set_artist(self._canvas_host.selected)
+        self._props.refresh_fig_size_field()
 
     def _delete_selected(self) -> None:
         from ..ops import DeleteArtist

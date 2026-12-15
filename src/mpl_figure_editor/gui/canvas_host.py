@@ -23,6 +23,7 @@ class CanvasHost(QtWidgets.QWidget):
 
     selectionChanged = QtCore.Signal(object)  # Optional[Artist]
     sizeLockChanged = QtCore.Signal(bool)
+    figureGeometryChanged = QtCore.Signal()
 
     def __init__(self, fig: Figure, session: EditSession, parent=None):
         super().__init__(parent)
@@ -52,6 +53,7 @@ class CanvasHost(QtWidgets.QWidget):
         self.canvas.mpl_connect("button_release_event", self._on_release)
         self.canvas.mpl_connect("motion_notify_event", self._on_motion)
         self.canvas.mpl_connect("pick_event", self._on_pick)
+        self.canvas.mpl_connect("resize_event", self._on_canvas_resize)
         self._enable_picks()
 
 
@@ -91,6 +93,12 @@ class CanvasHost(QtWidgets.QWidget):
         w, h = self.canvas.get_width_height()
         self.canvas.setFixedSize(max(1, int(w)), max(1, int(h)))
         self.canvas.setSizePolicy(QtWidgets.QSizePolicy.Fixed, QtWidgets.QSizePolicy.Fixed)
+
+
+    def _on_canvas_resize(self, _event) -> None:
+        if not self._size_locked:
+            self.figureGeometryChanged.emit()
+
 
     def _enable_picks(self) -> None:
         for ax in self.fig.axes:

@@ -20,6 +20,9 @@ from ..session import EditSession
 class PropertyPanel(QtWidgets.QWidget):
     """Form of editors bound to the current selection."""
 
+    sizeLockToggled = QtCore.Signal(bool)
+    figureSizeEdited = QtCore.Signal()
+
     def __init__(self, fig: Figure, session: EditSession, parent=None):
         super().__init__(parent)
         self.fig = fig
@@ -96,8 +99,12 @@ class PropertyPanel(QtWidgets.QWidget):
         self._fig_size = QtWidgets.QLineEdit()
         self._fig_size.setPlaceholderText("width, height [, dpi]")
         self._fig_size.editingFinished.connect(self._on_fig_size)
+        self._lock_size = QtWidgets.QCheckBox("Lock figure size")
+        self._lock_size.setToolTip("When locked, figsize stays fixed and the canvas scrolls; when unlocked, the figure fits the editor window.")
+        self._lock_size.toggled.connect(self._on_lock_size_toggled)
         self._form.addRow("axes position", self._axes_pos)
         self._form.addRow("figure size", self._fig_size)
+        self._form.addRow(self._lock_size)
 
         self._tick_labelsize = QtWidgets.QDoubleSpinBox()
         self._tick_labelsize.setRange(1, 200)
@@ -161,12 +168,29 @@ class PropertyPanel(QtWidgets.QWidget):
             p = artist.get_position()
             self._axes_pos.setText(f"{p.x0:.4f}, {p.y0:.4f}, {p.width:.4f}, {p.height:.4f}")
             self._tick_labelsize.setValue(float(artist.xaxis.get_ticklabels()[0].get_fontsize()) if artist.xaxis.get_ticklabels() else 10)
-        if artist is self.fig or isinstance(artist, Figure):
-            w, h = self.fig.get_size_inches()
-            self._fig_size.setText(f"{w:.3f}, {h:.3f}, {self.fig.dpi:.0f}")
+        self._refresh_fig_size_field()
 
         self._set_enabled_groups(artist)
         self._block = False
+
+
+    def set_size_locked(self, locked: bool) -> None:
+        """Sync the lock checkbox without emitting sizeLockToggled."""
+        self._block = True
+        self._lock_size.setChecked(bool(locked))
+        self._block = False
+
+
+    def refresh_fig_size_field(self) -> None:
+        """Update the figure-size text from the live figure (e.g. after fit-mode resize)."""
+        self._block = True
+        self._refresh_fig_size_field()
+        self._block = False
+
+
+    def _refresh_fig_size_field(self) -> None:
+        w, h = self.fig.get_size_inches()
+        self._fig_size.setText(f"{w:.3f}, {h:.3f}, {self.fig.dpi:.0f}")
 
     def _set_enabled_groups(self, artist: Optional[Artist]) -> None:
         is_text = isinstance(artist, Text)
@@ -182,7 +206,8 @@ class PropertyPanel(QtWidgets.QWidget):
         ## END for w in ...
         self._axes_pos.setEnabled(is_ax)
         self._tick_labelsize.setEnabled(is_ax)
-        self._fig_size.setEnabled(is_fig or artist is None)
+        self._fig_size.setEnabled(True)
+        self._lock_size.setEnabled(True)
         self._vis.setEnabled(artist is not None and not is_fig)
         self._zorder.setEnabled(artist is not None and not is_fig)
 
@@ -247,6 +272,12 @@ class PropertyPanel(QtWidgets.QWidget):
         self.session.record(SetAxesPosition(path=path, old_value=old, new_value=parts), apply_to=self.fig)
         self.fig.canvas.draw_idle()
 
+    def _on_lock_size_toggled(self, checked: bool) -> None:
+        if self._block:
+            return
+        self.sizeLockToggled.emit(bool(checked))
+
+
     def _on_fig_size(self) -> None:
         if self._block:
             return
@@ -262,6 +293,13 @@ class PropertyPanel(QtWidgets.QWidget):
         from ..identity import ArtistPath
         self.session.record(SetFigureSize(path=ArtistPath(()), old_value=old, new_value=new), apply_to=self.fig)
         self.fig.canvas.draw_idle()
+        # Auto-lock so the committed size is not overwritten by the next window resize
+        if not self._lock_size.isChecked():
+            self._block = True
+            self._lock_size.setChecked(True)
+            self._block = False
+            self.sizeLockToggled.emit(True)
+        self.figureSizeEdited.emit()
 
     def _on_tick_labelsize(self, value: float) -> None:
         if self._block or not isinstance(self._artist, Axes):
